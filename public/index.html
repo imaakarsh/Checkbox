@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>1 Million Checkboxes</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <header>
+        <div class="brand">
+            <h1>1 Million Checkboxes</h1>
+            <div id="stats-container" class="stats-container">
+                <span id="checked-count">0</span> / 1,000,000 checked
+            </div>
+        </div>
+        <div id="auth-container" class="auth-container">
+            <!-- Injected via JS -->
+        </div>
+    </header>
+
+    <div id="viewport">
+        <div id="grid-container">
+            <!-- Checkboxes rendered virtually here -->
+        </div>
+    </div>
+
+    <div id="activity-log" class="activity-log">
+        <!-- Log entries injected here -->
+    </div>
+
+    <div id="toast"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>
