@@ -1,18 +1,29 @@
 const WebSocket = require('ws');
-const { pubClient, subClient, setCheckbox, getCheckedCount } = require('./redis');
+const redisModule = require('./redis');
 const { checkRateLimit } = require('./rateLimiter');
 
 const setupWebSocket = (server, sessionParser) => {
     const wss = new WebSocket.Server({ noServer: true });
+    
+    // Extract the store from sessionParser
+    const store = sessionParser.store;
 
     server.on('upgrade', (request, socket, head) => {
-        sessionParser(request, {}, () => {
-            if (!request.session.id) {
-                socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-                socket.destroy();
-                return;
+        // Create a proper response-like object for the session parser
+        class DummyResponse {
+            constructor() {
+                this.headers = {};
             }
-
+            setHeader(name, value) {
+                this.headers[name] = value;
+            }
+            end() {}
+        }
+        
+        const response = new DummyResponse();
+        
+        sessionParser(request, response, () => {
+            // After sessionParser runs, request.session should be populated
             wss.handleUpgrade(request, socket, head, (ws) => {
                 wss.emit('connection', ws, request);
             });
@@ -20,16 +31,16 @@ const setupWebSocket = (server, sessionParser) => {
     });
 
     // Subscribe to Redis Pub/Sub for cross-server sync
-    subClient.subscribe('checkbox_events', (message, channel) => {
+    redisModule.subClient.subscribe('checkbox_events', (message, channel) => {
         const [index, value, username, totalChecked] = message.split(':');
-        const payload = JSON.stringify({ 
-            type: 'update', 
-            index: parseInt(index), 
+        const payload = JSON.stringify({
+            type: 'update',
+            index: parseInt(index),
             value: parseInt(value),
             username: username || 'Anonymous',
             totalChecked: parseInt(totalChecked)
         });
-        
+
         wss.clients.forEach(client => {
             if (client.readyState === WebSocket.OPEN) {
                 client.send(payload);
@@ -39,15 +50,26 @@ const setupWebSocket = (server, sessionParser) => {
 
     wss.on('connection', (ws, request) => {
         // Use userId if logged in, otherwise use session.id for anonymous rate limiting
-        const identifier = request.session.userId || request.session.id;
+        const identifier = request.session?.userId || request.session?.id;
+        
+        // Variable to store username for this connection (will be set via auth message)
+        let connectionUsername = request.session?.userId || 'Anonymous';
 
         ws.on('message', async (message) => {
             try {
                 const data = JSON.parse(message);
-                
-                if (data.type === 'toggle') {
+
+                if (data.type === 'auth') {
+                    // Client sends username on connect
+                    connectionUsername = data.username || 'Anonymous';
+                } else if (data.type === 'toggle') {
                     const index = parseInt(data.index);
                     const value = data.value ? 1 : 0;
+
+                    // If client provided username with the toggle, prefer it
+                    if (data.username) {
+                        connectionUsername = data.username;
+                    }
 
                     if (isNaN(index) || index < 0 || index >= 1000000) return;
 
@@ -57,16 +79,15 @@ const setupWebSocket = (server, sessionParser) => {
                         return;
                     }
 
-                    await setCheckbox(index, value);
-                    const totalChecked = await getCheckedCount();
-                    const username = request.session.userId || 'Anonymous';
-                    await pubClient.publish('checkbox_events', `${index}:${value}:${username}:${totalChecked}`);
+                    await redisModule.setCheckbox(index, value);
+                    const totalChecked = await redisModule.getCheckedCount();
+                    await redisModule.pubClient.publish('checkbox_events', `${index}:${value}:${connectionUsername}:${totalChecked}`);
                 }
             } catch (err) {
                 console.error('WS Error:', err);
             }
         });
-        
+
         ws.on('error', console.error);
     });
 

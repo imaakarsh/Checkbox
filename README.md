@@ -1,5 +1,103 @@
 # 1 Million Checkboxes
 
+Project overview
+- A performant demo that renders 1,000,000 virtual checkboxes in the browser, supports realtime updates via WebSockets, and demonstrates session-based login (mock OIDC) and rate-limited toggle events. The project defaults to an in-memory mock Redis when a real Redis instance is not available so it is easy to run locally.
+
+Tech stack
+- Node.js (v18+)
+- Express
+- express-session
+- WebSocket (`ws`)
+- Redis (optional; a small in-memory mock is included for local dev)
+
+Features implemented
+- Virtualized grid rendering of 1,000,000 checkboxes (renders only visible boxes)
+- Persistent bitfield state (stored in Redis or in-memory mock)
+- WebSocket real-time broadcasting of checkbox updates
+- Mock login flow and session handling
+- Rate limiting for rapid toggles (server-side)
+- In-memory Redis mock with pub/sub for single-process testing
+
+How to run locally
+1. Install dependencies:
+
+```bash
+npm install
+```
+
+2. Copy `.env.example` to `.env` and edit if needed:
+
+```bash
+cp .env.example .env
+# Edit .env to set REDIS_URL or SESSION_SECRET
+```
+
+3. Start the server:
+
+```bash
+node backend/server.js
+```
+
+4. Open http://localhost:3000 in your browser.
+
+Notes:
+- If `REDIS_URL` is not set or a Redis server is unavailable, the app will use an in-memory mock Redis (no external dependencies required).
+
+Environment variables required
+- `PORT` (optional) — server port, default 3000
+- `REDIS_URL` (optional) — e.g. `redis://localhost:6379`. If omitted, mock Redis is used.
+- `SESSION_SECRET` — secret for `express-session`. See `.env.example`.
+
+Redis setup instructions
+- Local Redis (recommended for persistence):
+
+  - macOS (Homebrew): `brew install redis` → `brew services start redis`
+  - Linux (apt): `sudo apt install redis-server` → `sudo systemctl start redis`
+  - Windows: use Redis for Windows builds or run Redis in Docker:
+
+```bash
+docker run -d --name redis -p 6379:6379 redis:7
+```
+
+- Confirm Redis is running: `redis-cli ping` (should reply `PONG`).
+- Set `REDIS_URL=redis://localhost:6379` in `.env` and restart the app.
+
+Auth flow explanation
+- The project implements a small mock OIDC-like flow for demo purposes:
+  - Frontend: user types a display name and clicks `Login` which POSTs to `/api/auth/login`.
+  - Backend: the login endpoint stores `req.session.userId` and `req.session.isLoggedIn` in the session and saves the session.
+  - `/api/auth/me` returns the current session login state.
+
+WebSocket flow explanation
+- The frontend opens a WebSocket to the same host. On connect the client sends an `auth` message with the current username (in addition to the server-side session where available).
+- When a client toggles a checkbox the client sends a `toggle` message with `{type:'toggle', index, value, username}`.
+- The server updates the bitfield (Redis or mock) and publishes a `checkbox_events` message (pub/sub) with the index, value, username and new total checked count.
+- All connected clients receive `update` messages and update their local UI accordingly.
+
+Rate limiting logic explanation
+- The server enforces a per-identifier rate limit (default: 15 toggles/second):
+  - Identifier is `session.userId` if logged in, otherwise `session.id` for anonymous users.
+  - The rate limiter uses a small counter keyed by `ratelimit:<identifier>:<second>` and expires keys after 2 seconds.
+  - If a client exceeds the threshold the server responds with an `error` message and ignores the change.
+
+Screenshots / Demo
+- Once the server is running, visit: http://localhost:3000
+- The UI shows the header with the checked counter and a virtual grid. The activity log shows recent user actions.
+
+Security note
+- This is a demo project. The client currently sends a username with WebSocket messages to guarantee activity attribution when a session store is not configured in dev. For production, configure a persistent session store (Redis) and validate session ownership server-side before trusting client-sent usernames.
+
+Files to inspect
+- `backend/server.js` — express app + session setup
+- `backend/websocket.js` — WS handling, pub/sub and message handling
+- `backend/mockRedis.js` — in-memory Redis mock used when real Redis is not reachable
+- `public/app.js` — frontend UI, WS client, and virtualization logic
+
+If you want, I can:
+- Add a repository screenshot image under `docs/` and commit it.
+- Wire up a CI step to run a smoke test that starts the server and runs the websocket test script.
+# 1 Million Checkboxes
+
 A real-time web application featuring an interactive grid of 1 million checkboxes with WebSocket synchronization, Redis coordination, and custom rate limiting.
 
 ## Project Overview

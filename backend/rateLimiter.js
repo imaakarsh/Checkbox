@@ -1,4 +1,4 @@
-const { client } = require('./redis');
+const redisModule = require('./redis');
 
 const MAX_TOGGLES_PER_SECOND = 15;
 
@@ -7,7 +7,7 @@ const checkRateLimit = async (identifier) => {
     const key = `ratelimit:${identifier}:${currentSecond}`;
 
     try {
-        const [count] = await client.multi()
+        const [count] = await redisModule.client.multi()
             .incr(key)
             .expire(key, 2)
             .exec();

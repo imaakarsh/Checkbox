@@ -1,20 +1,49 @@
 const redis = require('redis');
+const { MockRedisClient } = require('./mockRedis');
 
-const client = redis.createClient({ url: process.env.REDIS_URL || 'redis://localhost:6379' });
-const pubClient = client.duplicate();
-const subClient = client.duplicate();
+let client, pubClient, subClient;
+let useMock = false;
 
 const initRedis = async () => {
-    client.on('error', (err) => console.error('Redis Client Error', err));
-    pubClient.on('error', (err) => console.error('Redis Pub Client Error', err));
-    subClient.on('error', (err) => console.error('Redis Sub Client Error', err));
+    try {
+        client = redis.createClient({ url: process.env.REDIS_URL || 'redis://localhost:6379', socket: { reconnectStrategy: () => false } });
+        pubClient = client.duplicate();
+        subClient = client.duplicate();
 
-    await Promise.all([
-        client.connect(),
-        pubClient.connect(),
-        subClient.connect()
-    ]);
-    console.log('Redis connected successfully.');
+        // Suppress error logging during connection attempt
+        const onError = (err) => { /* suppress */ };
+        client.on('error', onError);
+        pubClient.on('error', onError);
+        subClient.on('error', onError);
+
+        // Connect with 2 second timeout
+        const timeout = new Promise((_, reject) =>
+            setTimeout(() => reject(new Error('Redis connection timeout')), 2000)
+        );
+
+        await Promise.race([
+            Promise.all([
+                client.connect(),
+                pubClient.connect(),
+                subClient.connect()
+            ]),
+            timeout
+        ]);
+
+        console.log('✅ Real Redis connected successfully.');
+    } catch (err) {
+        console.log('⚠️  Real Redis not available. Using in-memory mock (test mode).');
+        useMock = true;
+        client = new MockRedisClient();
+        pubClient = new MockRedisClient();
+        subClient = new MockRedisClient();
+
+        await Promise.all([
+            client.connect(),
+            pubClient.connect(),
+            subClient.connect()
+        ]);
+    }
 };
 
 const CHECKBOX_KEY = 'checkboxes';
@@ -41,11 +70,15 @@ const getCheckedCount = async () => {
     return await client.bitCount(CHECKBOX_KEY);
 };
 
+const getClient = () => client;
+const getPubClient = () => pubClient;
+const getSubClient = () => subClient;
+
 module.exports = {
     initRedis,
-    client,
-    pubClient,
-    subClient,
+    get client() { return client; },
+    get pubClient() { return pubClient; },
+    get subClient() { return subClient; },
     getAllCheckboxes,
     setCheckbox,
     getCheckedCount

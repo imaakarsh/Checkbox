@@ -69,7 +69,7 @@ function renderViewport() {
                     const newVal = e.target.checked;
                     setBitLocal(index, newVal);
                     if (ws && ws.readyState === WebSocket.OPEN) {
-                        ws.send(JSON.stringify({ type: 'toggle', index, value: newVal }));
+                        ws.send(JSON.stringify({ type: 'toggle', index, value: newVal, username: currentUsername }));
                     }
                 });
 
@@ -153,6 +153,11 @@ async function fetchState() {
 function setupWebSocket() {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${protocol}//${window.location.host}`);
+    
+    ws.onopen = () => {
+        // Send username immediately after connection
+        ws.send(JSON.stringify({ type: 'auth', username: currentUsername }));
+    };
     
     ws.onmessage = (event) => {
         const data = JSON.parse(event.data);
