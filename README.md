@@ -1,4 +1,4 @@
-# 1 Million Checkboxes
+# 1 Million Checkboxes 
 
 A real-time web application featuring an interactive grid of 1 million checkboxes with WebSocket synchronization, Redis coordination, and custom rate limiting.
 
