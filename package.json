@@ -11,13 +11,14 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "connect-redis": "^7.0.0",
     "express": "^5.2.1",
     "express-session": "^1.19.0",
-    "connect-redis": "^7.0.0",
     "redis": "^5.12.1",
     "ws": "^8.20.0"
   },
   "devDependencies": {
+    "playwright": "^1.59.1",
     "redis-server": "^1.2.2"
   }
 }

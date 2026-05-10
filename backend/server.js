@@ -26,36 +26,7 @@ app.use(express.json());
 app.use(express.static(path.join(__dirname, '../public')));
 
 // Mock OIDC Auth Routes
-app.post('/api/auth/login', (req, res) => {
-    const { username } = req.body;
-    if (username) {
-        req.session.userId = username;
-        req.session.isLoggedIn = true;
-        req.session.save((err) => {
-            if (err) {
-                console.error('Session save error:', err);
-                res.status(500).json({ success: false, message: 'Session error' });
-                return;
-            }
-            res.json({ success: true, username });
-        });
-    } else {
-        res.status(400).json({ success: false, message: 'Username required' });
-    }
-});
-
-app.post('/api/auth/logout', (req, res) => {
-    req.session.destroy();
-    res.json({ success: true });
-});
-
-app.get('/api/auth/me', (req, res) => {
-    if (req.session.isLoggedIn) {
-        res.json({ loggedIn: true, username: req.session.userId });
-    } else {
-        res.json({ loggedIn: false });
-    }
-});
+// NOTE: auth routes are registered after session middleware is initialized below
 
 // Initial state API
 app.get('/api/state', async (req, res) => {
@@ -115,6 +86,50 @@ const startServer = async () => {
 
     // Static files (already mounted) - ensure JSON middleware remains
     app.use(express.json());
+
+    // Auth routes (require sessions)
+    app.post('/api/auth/login', (req, res) => {
+        const { username } = req.body;
+        if (!req.session) {
+            console.error('Auth login: req.session is undefined');
+            return res.status(500).json({ success: false, message: 'Session middleware not initialized' });
+        }
+        if (username) {
+            req.session.userId = username;
+            req.session.isLoggedIn = true;
+            req.session.save((err) => {
+                if (err) {
+                    console.error('Session save error:', err);
+                    res.status(500).json({ success: false, message: 'Session error' });
+                    return;
+                }
+                res.json({ success: true, username });
+            });
+        } else {
+            res.status(400).json({ success: false, message: 'Username required' });
+        }
+    });
+
+    app.post('/api/auth/logout', (req, res) => {
+        if (!req.session) {
+            console.error('Auth logout: req.session is undefined');
+            return res.status(500).json({ success: false, message: 'Session middleware not initialized' });
+        }
+        req.session.destroy();
+        res.json({ success: true });
+    });
+
+    app.get('/api/auth/me', (req, res) => {
+        if (!req.session) {
+            console.error('Auth me: req.session is undefined');
+            return res.json({ loggedIn: false });
+        }
+        if (req.session.isLoggedIn) {
+            res.json({ loggedIn: true, username: req.session.userId });
+        } else {
+            res.json({ loggedIn: false });
+        }
+    });
 
     // Wire websocket with session parser so it can read sessions from the store
     setupWebSocket(server, sessionParser);
