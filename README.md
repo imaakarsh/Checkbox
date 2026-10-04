@@ -1,222 +1,169 @@
-# 1 Million Checkboxes 
+# 1 Million Checkboxes
 
-A real-time web application featuring an interactive grid of 1 million checkboxes with WebSocket synchronization, Redis coordination, and custom rate limiting.
+A real-time web application featuring an interactive grid of 1,000,000 checkboxes synchronized across connected clients using WebSockets, Redis coordination, and custom server-side rate limiting.
 
-## Project Overview
+## Features
 
-This project demonstrates a scalable real-time system where users can toggle checkboxes in a massive grid and see updates instantly across all connected clients. The backend handles concurrent users efficiently using Redis for state storage and WebSocket for real-time communication.
-
-**Key Features:**
-- 1 million interactive checkboxes in a virtualized grid
-- Real-time updates via WebSocket across multiple users
-- Efficient checkbox state storage using Redis bitops
-- Custom rate limiting (15 toggles/second per user)
-- Session-based authentication (login with username)
-- Redis Pub/Sub for cross-server synchronization
-- Live statistics (total checkboxes checked)
-- Activity log showing recent user actions
+- **Virtualized Grid:** Renders only visible elements for a grid of 1,000,000 interactive checkboxes.
+- **Real-Time Synchronization:** Synchronizes checkbox state across clients via WebSockets with automatic reconnection.
+- **Efficient State Storage:** Uses Redis bitops (`bitfield`) for high-performance state storage, with an in-memory fallback mock.
+- **Multi-Server Coordination:** Employs Redis Pub/Sub for cross-server message synchronization.
+- **Server-Side Rate Limiting:** Restricts users to 15 toggles per second.
+- **Session Authentication:** Simple display name login flow with session management.
+- **Live Statistics & Activity Log:** Displays real-time counts of checked boxes and logs the last 5 user actions.
+- **Responsive Interface:** Custom styling built with CSS Grid, Flexbox, animations, toast notifications, and error handling.
 
 ## Tech Stack
 
-**Frontend:**
+### Frontend
 - HTML5
 - CSS3 (Grid, Flexbox, Animations)
 - Vanilla JavaScript (ES6+)
 - WebSocket API
 
-**Backend:**
-- Node.js
-- Express.js (v5.2.1)
-- WebSocket (ws library)
-- Redis (v5.12.1)
-- express-session
-- connect-redis
+### Backend & Infrastructure
+- **Node.js** HTTP server with WebSocket upgrade (`ws` library)
+- **Express.js** (v5.2.1)
+- **Redis** (v5.12.1) for state storage and coordination
+- **express-session** & **connect-redis** for session management
 
-**Infrastructure:**
-- Redis for state storage and coordination
-- Node.js HTTP server with WebSocket upgrade
+## Prerequisites
 
-## Features Implemented
-
-- Virtualized grid rendering of 1,000,000 checkboxes (renders only visible boxes)
-- Persistent bitfield state (stored in Redis or in-memory mock)
-- WebSocket real-time broadcasting of checkbox updates
-- Mock login flow and session handling
-- Rate limiting for rapid toggles (server-side)
-- In-memory Redis mock with pub/sub for single-process testing
-- Live checkbox count statistics
-- Activity log (last 5 user actions)
-- Responsive UI with CSS Grid
-- Error handling and toast notifications
-- Automatic WebSocket reconnection
-
-## How to Run Locally
-
-### Prerequisites
 - Node.js (v16+)
-- Redis server running on `localhost:6379`
+- Redis server running on `localhost:6379` (optional; an in-memory mock is used if Redis is unavailable)
 
-### Setup Steps
+## Installation
 
-1. **Clone and install dependencies:**
+1. Clone the repository and navigate to the project directory:
    ```bash
    git clone https://github.com/imaakarsh/Checkbox.git
    cd Checkbox
+   ```
+
+2. Install dependencies:
+   ```bash
    npm install
    ```
 
-2. **Start Redis server** (in another terminal):
+3. Start the Redis server in a separate terminal:
    ```bash
    redis-server
    ```
-   Or if Redis is installed globally:
-   ```bash
-   redis-cli
-   ```
 
-3. **Start the application:**
+4. Start the application:
    ```bash
    node backend/server.js
    ```
-   Server will start on `http://localhost:3000`
 
-4. **Open in browser:**
-   - Visit `http://localhost:3000`
-   - Set a display name and login
-   - Interact with the checkbox grid
-   - Open another browser window to see real-time synchronization
+5. Open `http://localhost:3000` in your browser. Enter a display name to log in and interact with the grid. Open additional browser windows to test multi-user real-time synchronization.
 
-## Environment Variables Required
+## Environment Variables
 
-See `.env.example` for all available options:
+Configure environment variables in a `.env` file (refer to `.env.example`):
 
 ```env
-PORT=3000                              # Server port
+PORT=3000                              # Server port (optional, default: 3000)
 NODE_ENV=development                   # Environment
-REDIS_URL=redis://localhost:6379       # Redis connection
-SESSION_SECRET=super-secret-key...     # Session encryption key
+REDIS_URL=redis://localhost:6379       # Redis connection URL (optional; fallback to mock if omitted)
+SESSION_SECRET=super-secret-key...     # Key for express-session encryption
 ```
 
-- `PORT` (optional) — server port, default 3000
-- `REDIS_URL` (optional) — e.g. `redis://localhost:6379`. If omitted, mock Redis is used.
-- `SESSION_SECRET` — secret for `express-session`. See `.env.example`.
+## Architecture & Workflows
 
-## Redis Setup Instructions
+### Authentication Flow
+The application uses a mock OIDC-like flow for demonstration purposes:
+- The user submits a display name from the frontend, sending a `POST` request to `/api/auth/login`.
+- The backend stores `req.session.userId` and `req.session.isLoggedIn` in the session store.
+- `/api/auth/me` returns the session status.
+
+#### API Endpoints
+- `POST /api/auth/login` — Log in with a username.
+- `POST /api/auth/logout` — Log out.
+- `GET /api/auth/me` — Retrieve current authentication status.
+
+### WebSocket Communication
+1. Upon connecting, the client opens a WebSocket connection to the host and sends an `auth` message containing the username.
+2. When a user toggles a checkbox, the client sends a `toggle` message:
+   ```json
+   {
+     "type": "toggle",
+     "index": 42,
+     "value": true
+   }
+   ```
+3. The server updates the bitfield in Redis (or the in-memory mock) and publishes an event to the `checkbox_events` Pub/Sub channel.
+4. The server broadcasts an `update` message to all connected clients:
+   ```json
+   {
+     "type": "update",
+     "index": 42,
+     "value": 1,
+     "username": "alice",
+     "totalChecked": 5234
+   }
+   ```
+5. Clients receive the payload and update their local UI.
+
+### Rate Limiting
+- **Limit:** 15 toggles per second per user.
+- **Identifier:** `session.userId` for authenticated users; `session.id` for anonymous users.
+- **Storage:** Keyed in Redis as `ratelimit:<identifier>:<second>` (or `ratelimit:{userId}:{timestamp}`).
+- **Window & Expiry:** Rolling 1-second window; keys expire after 2 seconds for cleanup.
+- **Exceeding Limit:** If a client exceeds 15 toggles in a second, the server returns an `error` message and drops the toggle event.
+
+## Redis Setup & Management
 
 ### Installation
 
-**Windows (using WSL or native):**
-```bash
-# Using Chocolatey (if installed)
-choco install redis-64
+- **Windows (WSL or native):**
+  ```bash
+  choco install redis-64
+  ```
+  Or download binaries from [Microsoft Archive Redis Releases](https://github.com/microsoftarchive/redis/releases).
 
-# Or download from: https://github.com/microsoftarchive/redis/releases
-```
+- **macOS:**
+  ```bash
+  brew install redis
+  brew services start redis
+  ```
 
-**macOS:**
-```bash
-brew install redis
-brew services start redis
-```
+- **Linux:**
+  ```bash
+  sudo apt-get install redis-server
+  sudo systemctl start redis-server
+  ```
 
-**Linux:**
-```bash
-sudo apt-get install redis-server
-sudo systemctl start redis-server
-```
-
-### Verify Installation
+### Verification
+Verify that Redis is running:
 ```bash
 redis-cli ping
-# Should output: PONG
 ```
+Expected output: `PONG`
 
-### Data Storage
-- Checkbox states are stored in key: `checkboxes`
-- Rate limit counters use keys: `ratelimit:{userId}:{timestamp}`
-- Both persist in Redis by default
+### Storage Keys
+- `checkboxes`: Bitfield storing the state of all 1,000,000 checkboxes.
+- `ratelimit:{userId}:{timestamp}`: Counters for user rate limiting.
 
-### Clearing Data (Optional)
+### Clearing Data
+To clear stored state and counters:
 ```bash
 redis-cli
-> FLUSHDB          # Clear all data
-> EXIT
+```
+```redis
+FLUSHDB
+EXIT
 ```
 
-## Auth Flow Explanation
+## Project Structure
 
-The project implements a small mock OIDC-like flow for demo purposes:
-- Frontend: user types a display name and clicks `Login` which POSTs to `/api/auth/login`.
-- Backend: the login endpoint stores `req.session.userId` and `req.session.isLoggedIn` in the session and saves the session.
-- `/api/auth/me` returns the current session login state.
-
-**API Endpoints:**
-- `POST /api/auth/login` - Login with username
-- `POST /api/auth/logout` - Logout
-- `GET /api/auth/me` - Check auth status
-
-## WebSocket Flow Explanation
-
-- The frontend opens a WebSocket to the same host. On connect the client sends an `auth` message with the current username (in addition to the server-side session where available).
-- When a client toggles a checkbox the client sends a `toggle` message with `{type:'toggle', index, value, username}`.
-- The server updates the bitfield (Redis or mock) and publishes a `checkbox_events` message (pub/sub) with the index, value, username and new total checked count.
-- All connected clients receive `update` messages and update their local UI accordingly.
-
-### Message Format - Client to Server
-```json
-{
-  "type": "toggle",
-  "index": 42,
-  "value": true
-}
-```
-
-### Message Format - Server to Client
-```json
-{
-  "type": "update",
-  "index": 42,
-  "value": 1,
-  "username": "alice",
-  "totalChecked": 5234
-}
-```
-
-## Rate Limiting Logic Explanation
-
-- The server enforces a per-identifier rate limit (default: 15 toggles/second):
-- Identifier is `session.userId` if logged in, otherwise `session.id` for anonymous users.
-- The rate limiter uses a small counter keyed by `ratelimit:<identifier>:<second>` and expires keys after 2 seconds.
-- If a client exceeds the threshold the server responds with an `error` message and ignores the change.
-
-### Implementation
-- **Window Type:** Rolling 1-second windows
-- **Storage:** Redis key per user per second
-- **Limit:** 15 toggles per second
-- **Expiry:** Keys expire after 2 seconds (cleanup)
-
-## Screenshots or Demo Link
-
-See YouTube demo video for:
-- Login flow and auth
-- Grid loading and scrolling
-- Real-time checkbox toggle
-- Multi-user synchronization
-- Rate limit in action
-- Activity log updates
-
-<!-- Add actual demo link here if available -->
+- `backend/server.js` — Express application setup, HTTP server, and session configuration.
+- `backend/websocket.js` — WebSocket server logic, Pub/Sub integration, and message handling.
+- `backend/mockRedis.js` — In-memory Redis fallback used when a live Redis server is unavailable.
+- `public/app.js` — Frontend logic, WebSocket client, UI rendering, and grid virtualization.
 
 ## Security Note
 
-This is a demo project. The client currently sends a username with WebSocket messages to guarantee activity attribution when a session store is not configured in dev. For production, configure appropriate session storage and authentication.
-
-## Files to Inspect
-
-- `backend/server.js` — express app + session setup
-- `backend/websocket.js` — WS handling, pub/sub and message handling
-- `backend/mockRedis.js` — in-memory Redis mock used when real Redis is not reachable
-- `public/app.js` — frontend UI, WS client, and virtualization logic
+This is a demonstration project. The client sends a username alongside WebSocket messages to guarantee activity attribution when a session store is not configured in development. For production deployments, ensure appropriate session storage and authentication mechanisms are configured.
 
 ## License
 
